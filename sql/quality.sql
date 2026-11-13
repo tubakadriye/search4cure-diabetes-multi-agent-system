@@ -70,3 +70,35 @@ WHERE l.page_id IS DISTINCT FROM c.page_id OR l.page_id IS DISTINCT FROM p.page_
 SELECT arxiv_id, version, chunking_config, count(*) AS chunks,
        sum(word_count) AS words_including_overlap
 FROM text_chunks GROUP BY arxiv_id, version, chunking_config;
+
+-- Vector inventory: each configuration is a separate space, even at the same dimension.
+SELECT e.configuration_id, cfg.configuration ->> 'model_id' AS model_id,
+       cfg.configuration ->> 'revision' AS revision,
+       count(*) AS vectors, count(DISTINCT e.chunk_id) AS represented_parents
+FROM text_embeddings AS e
+JOIN embedding_configurations AS cfg USING (configuration_id)
+GROUP BY e.configuration_id, cfg.configuration;
+
+-- Expected: no incorrect source slices, token limits, dimensions or normalization.
+SELECT e.configuration_id, e.input_id, e.chunk_id
+FROM text_embeddings AS e
+JOIN text_chunks AS c USING (chunk_id)
+JOIN embedding_configurations AS cfg USING (configuration_id)
+WHERE e.start_char < c.start_char OR e.end_char > c.end_char
+   OR e.input_text IS DISTINCT FROM substring(c.chunk_text FROM e.start_char - c.start_char + 1 FOR e.end_char - e.start_char)
+   OR e.token_count > (cfg.configuration ->> 'max_seq_length')::integer
+   OR public.vector_dims(e.embedding) <> cfg.dimension
+   OR abs(public.vector_norm(e.embedding) - 1.0) > 0.0001;
+
+-- Expected: no gaps, overlaps or missing ends within a represented parent/configuration.
+-- This cannot find entirely absent parents: compare a run's selected IDs as well.
+WITH spans AS (
+    SELECT e.*, c.start_char AS parent_start, c.end_char AS parent_end,
+           lag(e.end_char) OVER (PARTITION BY e.configuration_id, e.chunk_id ORDER BY e.input_number) AS previous_end,
+           row_number() OVER (PARTITION BY e.configuration_id, e.chunk_id ORDER BY e.input_number DESC) AS reverse_number
+    FROM text_embeddings AS e JOIN text_chunks AS c USING (chunk_id)
+)
+SELECT configuration_id, input_id, chunk_id
+FROM spans
+WHERE start_char <> coalesce(previous_end, parent_start)
+   OR (reverse_number = 1 AND end_char <> parent_end);

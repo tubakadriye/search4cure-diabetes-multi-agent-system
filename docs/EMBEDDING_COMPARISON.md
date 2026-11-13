@@ -127,7 +127,9 @@ Notebook section 16 measures rejection versus splitting on the same validated
 corpus, showing represented parent counts separately from vector counts. It
 verifies each parent's full text and source/page/offset assignments. The measured
 coverage improvement and tests are in [VALIDATION.md](VALIDATION.md#token-aware-minilm-document-inputs).
-SQL vector storage and source relevance evaluation remain later steps.
+The comparison itself does not write to SQL. A separate
+[storage importer](EMBEDDING_STORAGE.md) now persists and reuses derived text
+vectors; source relevance evaluation remains pending.
 
 ## Results and limitations
 
@@ -164,9 +166,11 @@ time surrounds the library call, excluding token preflight and later Python
 vector checks. There is no controlled warm-up, and accepted input counts differ.
 Timings are individual observations; peak memory was not measured.
 
-Repeated runs recompute embeddings. SQL vector storage/reuse, pgvector search,
-image retrieval, historical filtering, answer generation and AWS remain later
-steps. Original artifacts and PostgreSQL rows are preserved.
+Repeated comparison runs recompute embeddings. The separate
+[storage importer](EMBEDDING_STORAGE.md) supports SQL vector storage/reuse;
+pgvector question search, image retrieval, historical filtering, answer generation
+and AWS remain later steps. Comparison runs preserve original artifacts and
+PostgreSQL rows.
 
 ## Tests
 

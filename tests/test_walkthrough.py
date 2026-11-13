@@ -9,6 +9,19 @@ import unittest
 
 
 class WalkthroughTests(unittest.TestCase):
+    def test_storage_setup_imports_from_both_directories_without_model_loading(self):
+        root = Path(__file__).resolve().parents[1]
+        notebook = json.loads((root / "notebooks" / "walkthrough.ipynb").read_text())
+        source = "".join(next(c["source"] for c in notebook["cells"] if c["id"] == "embedding-storage-setup"))
+        assignment = next(n for n in ast.parse(source).body if isinstance(n, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == "EMBEDDING_CHUNKS" for t in n.targets))
+        imports = "\n".join(source.splitlines()[:assignment.lineno - 1])
+        for directory in (root, root / "notebooks"):
+            with self.subTest(starting_directory=directory.name):
+                result = subprocess.run([sys.executable, "-c", imports + '\nassert "torch" not in sys.modules\nassert "pandas" not in sys.modules\n'],
+                                        cwd=directory, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_comparison_imports_from_both_directories_without_loading_models(self):
         root = Path(__file__).resolve().parents[1]
         notebook = json.loads((root / "notebooks" / "walkthrough.ipynb").read_text())

@@ -5,7 +5,7 @@ extraction, traceable text chunks, embedded raster-image extraction, full-page
 rendering, local PostgreSQL setup and storage of document versions, page contexts,
 text chunks and their links, the executable walkthrough notebook, and inspection
 of the legacy embedding models and official configuration metadata, plus local
-CPU text-embedding comparisons.
+CPU text-embedding comparisons and persistent text-vector storage/reuse.
 
 Results are recorded by development stage. Earlier counts and limitations apply
 to that stage; later sections document subsequent changes and checks. For the
@@ -33,6 +33,7 @@ current data model and diagrams, see the [developer guide](DEVELOPER_GUIDE.md#st
 - [Embedding model inspection](#embedding-model-inspection)
 - [Local MiniLM and BGE comparison](#local-minilm-and-bge-comparison)
 - [Token-aware MiniLM document inputs](#token-aware-minilm-document-inputs)
+- [Persistent text embeddings and repeat imports](#persistent-text-embeddings-and-repeat-imports)
 
 ## Offline tests
 
@@ -1103,3 +1104,121 @@ rows. Persistent vector storage/reuse, pgvector search, confirmed relevance
 labels, held-out evaluation, image retrieval, evidence-based abstention and AWS
 execution remain pending. Relevance labels remain unreviewed; no source-support
 or retrieval-quality metric was calculated.
+
+## Persistent text embeddings and repeat imports
+
+Recorded on November 12, 2026. New code in `store_embeddings.py` and
+`005_text_embeddings.sql` stores model configurations and source-linked derived
+text inputs/vectors. Schema initialization applies the additional file without
+replacing existing source rows. This stage uses the same pinned MiniLM revision,
+CPU/two threads, batch size 16, float32 normalization and `source_spans_v1` policy
+as the preceding input experiment. The actual serialized tokenizer, full package
+runtime and execution kind are included in the new storage configuration.
+
+### One-parent check before corpus import
+
+An actual cached-MiniLM run selected one existing SQL parent from
+`2611.06569v1`, physical page 11. It inserted one validated 384-dimensional vector.
+Repeating the same operation inserted zero rows, reused that vector and made
+zero encode calls. Counts remained one. SQL readback reconstructed the parent
+text exactly and retained the document version, PDF hash and physical page.
+
+The first operation took 6.233704 s, including model/library startup; its repeat
+took 0.115406 s. These are single observations, not a controlled speed benchmark.
+Reports, excluded from Git:
+
+- First: `data/embedding_storage/runs/bd4aa4a71ff3463e8c7d38031e59236f.json`.
+- Repeat: `data/embedding_storage/runs/edbbb6a4705e4a2ebf5ab7979d9b6ba2.json`.
+
+### Notebook corpus and repeat
+
+Section 17 executed in a fresh Jupyter kernel from
+`2026-11-12T19:08:29.294300+00:00` to
+`2026-11-12T19:08:45.789714+00:00`. Only its three new code cells were executed;
+earlier notebook outputs retain their earlier execution histories. The notebook
+now has 21 code cells. An independent setup-path test covers project-root and
+`notebooks/` starting directories without loading models during import setup.
+
+The input remained the frozen two-paper, 24-page, 190-parent corpus with SHA-256
+`1cbc3a97e23fd6b793f2630dda39bc2dc54a315d3db3fb812423d183ac4c3350`.
+The source prerequisites imported the previously unstored 50 chunks/links from
+`2611.04405v1`; the other 140 were already present. Document/page rows, PDFs and
+original JSON were preserved. This was reuse of genuinely acquired arXiv sources,
+not a new live API query or synthetic production input.
+
+The storage configuration was
+`83e96aac03ce7f221f01c5252c0c72284cafad6b2f940b8fd2ddca3e090e461e`.
+The one-parent notebook cells reused the already stored vector, then the corpus
+cells filled and repeated the complete selection:
+
+| Observation | Corpus fill | Complete repeat |
+|---|---:|---:|
+| Selected parent chunks | 190 | 190 |
+| Derived inputs | 200 | 200 |
+| Newly inserted rows / validated new vectors | 199 | 0 |
+| Reused vectors | 1 | 200 |
+| Actual encode API calls | 189 | 0 |
+| Failed parents | 0 | 0 |
+| Stored vectors after run, same configuration | 200 | 200 |
+| Observed operation time | 4.687204 s | 0.953326 s |
+
+The fill started with one vector already cached. It is not a cold 200-vector
+baseline. Missing inputs were encoded per parent, so call counts differ from
+the earlier comparison experiment's single document-batch call. Timings exclude
+source-corpus validation and later JSON publication, include model loading/SQL,
+have no controlled warm-up and do not establish an inference speed improvement.
+The directly checked improvement is zero new rows/vectors/encode calls on a
+complete repeat. All 190 parents reconstructed exactly from SQL-derived inputs,
+with matching offsets, document versions, PDF hashes and physical pages.
+
+- Fill report: `data/embedding_storage/runs/05cf830e144f429e8069ea56c87f470e.json`.
+- Repeat report: `data/embedding_storage/runs/1d734cbbc3a64792bb1cd36779ec34d8.json`.
+
+### Tests, failure recovery and SQL checks
+
+The first 12 targeted tests passed in 2.688 s. After adding a new-document-version
+case, all 13 targeted tests passed in 2.936 s. Synthetic encoders and generated
+source fixtures are explicitly labeled; actual PostgreSQL/pgvector runs use
+temporary schemas inside rolled-back transactions. Synthetic and real model
+executions receive distinct configuration identities.
+
+Checks cover unchanged repeats, exact Unicode spans and page associations,
+new document versions, separate same-dimension models/revisions, invalid vector
+dimensions/NaN/norm, encoder failures, missing SQL parents, altered cached/source
+text, missing-child recovery and failed writes. A deliberately injected SQL
+constraint failure after a child's insertion rolled back every new child of
+that parent, preserved other parents, and required one encode call for that
+parent on retry. A subsequent complete repeat required none. These are synthetic
+failure checks, not observations of production outages.
+
+The complete suite passed **158 tests in 14.560 seconds with no skips**:
+
+```bash
+S4C_TEST_POSTGRES=1 S4C_TEST_EMBEDDINGS=1 HF_HUB_OFFLINE=1 .venv/bin/python -u -m unittest discover -s tests -p 'test_*.py' -v
+```
+
+Actual output is retained locally in `data/embedding_storage/full-tests.txt`.
+Expected warnings arise from injected failures and deliberate oversize token
+counting; original oversized inputs are split/rejected before inference.
+
+A final CLI check on November 13, 2026 (Europe/Zurich) exited with code 0 using
+the documented `store_embeddings` entry point and the already-cached page-11
+parent. It reused one vector with zero inserts/new vectors/encode calls. The
+operation took 7.673354 s including fresh process/model startup; this illustrates
+why a cache hit does not imply zero startup cost. Its report is
+`data/embedding_storage/runs/f39d7b9f1cd846b9918f6badbcb7345d.json`.
+
+All 15 read-only statements in `sql/quality.sql` executed against the public
+tables. Vector/source-slice and within-parent coverage checks returned zero
+rows. Inventory was two document versions, 24 page contexts, 190 chunks, 190
+context/chunk links, one model configuration and 200 vectors representing all
+190 parents. Results are retained locally in `data/embedding_storage/sql-checks.json`.
+
+Limits: reads require one explicit model configuration and currently support
+384-dimensional normalized text vectors only. Runtime identity conservatively
+includes all installed package versions. Fully cached imports still load the
+model/tokenizer and revalidate source artifacts. Concurrent workers, forced
+process interruption, backup/restore and AWS operation were not tested. Attempt
+reports are local JSON rather than a durable SQL run-audit table. Question search,
+reviewed relevance labels, claim support, image embeddings and clinical usefulness
+remain unverified or unimplemented; no retrieval-quality metric was calculated.

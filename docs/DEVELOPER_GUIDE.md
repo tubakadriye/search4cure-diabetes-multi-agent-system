@@ -1,6 +1,6 @@
 # Data storage developer guide
 
-This guide explains local document, page-context and text-chunk storage. Start with
+This guide explains local document, page-context, text-chunk and vector storage. Start with
 the [README data-storage overview](../README.md#data-storage) for the diagram,
 identifier examples and status tables. Recorded executions and measurements are
 kept separately in [VALIDATION.md](VALIDATION.md).
@@ -15,6 +15,7 @@ kept separately in [VALIDATION.md](VALIDATION.md).
 - [Text chunks and their page-context links](#store_chunkspy-text-windows-and-their-page-context-links)
 - [SQL schema and constraints](#sql-schema-and-constraints)
 - [Embedding model review](#embedding-model-review)
+- [Persistent text embeddings](#persistent-text-embeddings)
 - [Verification and current limits](#verification-and-current-limits)
 
 ## Storage model
@@ -25,6 +26,8 @@ kept separately in [VALIDATION.md](VALIDATION.md).
 | `page_contexts` | Page text, PNG references, configuration and processing states |
 | `text_chunks` | Exact page-text windows, offsets, configuration and source provenance |
 | `page_context_chunks` | Links between chunks and matching page-context records |
+| `embedding_configurations` | Exact pinned model/tokenizer/runtime/input configuration |
+| `text_embeddings` | Derived source spans and normalized 384-dimensional vectors linked to parent chunks |
 
 ```mermaid
 erDiagram
@@ -32,6 +35,8 @@ erDiagram
     document_versions ||--o{ text_chunks : "has chunks"
     page_contexts ||--o{ page_context_chunks : "has links"
     text_chunks ||--o{ page_context_chunks : "has links"
+    text_chunks ||--o{ text_embeddings : "has derived inputs"
+    embedding_configurations ||--o{ text_embeddings : "defines vector space"
 ```
 
 Each link refers to one chunk and one context. Together, the links express a
@@ -70,7 +75,7 @@ from `pages/records/` is not the document-level manifest.
 - `open_connection()` reads that file, connects to loopback PostgreSQL with
   five-second connection/statement limits, and returns dictionary-style rows.
   It does not automatically load a root `.env` file.
-- `initialize_schema()` executes SQL files 002, 003 and 004, in order, inside a
+- `initialize_schema()` executes SQL files 002 through 005, in order, inside a
   transaction. Repeat execution preserves rows; it does not migrate an existing
   table with a different definition.
 - `check_connection()` runs the read-only server/pgvector check. It is not a
@@ -386,6 +391,13 @@ have many chunks. Native foreign keys prevent cross-page links; Python additiona
 checks actual page text, fingerprints, configuration and chunk assignments.
 Authorized direct database edits are not universally prevented.
 
+### `005_text_embeddings.sql`
+
+The two vector tables preserve the configuration and source-sized inputs beside
+their vectors. Their keys, constraints, transaction boundaries and import
+functions are explained in the [embedding-storage guide](EMBEDDING_STORAGE.md).
+The pgvector extension is expected in the `public` schema, as configured locally.
+
 ### `quality.sql`
 
 These explicitly run, read-only queries inspect duplicate document/context
@@ -399,14 +411,15 @@ Additional queries inspect duplicate chunk/link keys, chunks without links,
 inconsistent linked text/configuration and per-policy inventories. SQL
 `substring` starts at character 1, so a Python offset `start_char` becomes
 `start_char + 1`. Overlapping windows intentionally count some words more than
-once; their summed word counts are not a unique-document word count.
+once; their summed word counts are not a unique-document word count. Vector
+queries additionally inspect per-configuration counts, exact source spans,
+dimensions, normalization, token limits and within-parent coverage.
 
 ## Embedding model review
 
 See [MODEL_REVIEW.md](MODEL_REVIEW.md) for the pinned legacy source, actual model
 call paths, official configuration metadata, input-limit and image-crop concerns,
-and the boundary for the next implementation step. The current SQL schema stores
-no embedding vectors. The independent inspection in notebook section 14 performs
+and the boundary at that review stage. The independent inspection in notebook section 14 performs
 no inference. The subsequent [local text-model comparison](EMBEDDING_COMPARISON.md)
 in section 15 computes and validates actual MiniLM/BGE vectors, with results in
 local JSON. It includes no SQL vector writes or confirmed relevance evaluation.
@@ -416,6 +429,16 @@ Notebook section 16 uses optional source-preserving MiniLM inputs from
 references; derived IDs identify exact model-sized source spans. See the
 [input policy](EMBEDDING_COMPARISON.md#optional-token-aware-document-inputs) and
 [measured coverage checks](VALIDATION.md#token-aware-minilm-document-inputs).
+
+## Persistent text embeddings
+
+Notebook section 17 uses [`store_embeddings.py`](../store_embeddings.py) to store
+and reuse vectors independently of the comparison experiment. It revalidates
+source artifacts and SQL parents, uses source-preserving inputs, and writes one
+parent atomically. Reads require an explicit configuration ID. See
+[EMBEDDING_STORAGE.md](EMBEDDING_STORAGE.md) for the data flow, functions, SQL
+examples, counters and limits. Runtime/package changes conservatively invalidate
+the cache; current reads do not perform question ranking.
 
 ## Verification and current limits
 
@@ -429,10 +452,10 @@ text-failure/retry example.
 SQL stores references to local image files. Moving or deleting those files
 does not automatically update immutable records. Asset existence is checked at
 import and in the notebook example, not continuously monitored. Repeat imports
-also still validate/parse source artifacts; there is no cross-run rendering or
-embedding cache.
+also still validate/parse source artifacts. There is no cross-run rendering
+cache. The separate text-vector importer now reuses complete stored inputs.
 
-The implementation does not yet provide vector tables, OCR,
-relevance ranking, a historical-availability filter, or image-plus-text model
+The implementation does not yet provide OCR,
+pgvector-backed question ranking, a historical-availability filter, or image-plus-text model
 requests. A future vision request must load selected pages' actual PNG bytes
 and associated text. Backup/restore and AWS deployment remain untested.

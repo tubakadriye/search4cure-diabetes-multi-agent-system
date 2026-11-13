@@ -213,7 +213,7 @@ handling of unknown dates. They are not historical prediction validation.
 
 | Step | Bounded outcome | Validation before progressing |
 |---|---|---|
-| 1. Persistent embeddings | Save model configurations, derived inputs and vectors linked to existing SQL chunks | Repeat import performs no new encoding; changed configuration stays separate; failures can be retried |
+| 1. Persistent embeddings | Implemented locally: model configurations, derived inputs and vectors linked to existing SQL chunks | [Verified repeat reuse, configuration separation and retry behavior](VALIDATION.md#persistent-text-embeddings-and-repeat-imports) |
 | 2. Evidence retrieval | Query pgvector and return distinct source pages/passages | Source/offset checks, reviewed relevance questions, defined insufficient-evidence behavior |
 | 3. Library and evidence workspace | Browse/filter papers and open text beside full-page images | Version/page/image consistency and visible missing/failed states |
 | 4. First method table | Compare a few papers using structured, source-linked fields | Review values and provenance; retain unknown and provisional fields |
@@ -230,9 +230,10 @@ the existing explicit-authorization requirement.
 
 ## Next bounded step
 
-Store and read the already validated MiniLM inputs/vectors in local PostgreSQL
-with pgvector. Preserve original chunks as parents and model/tokenizer/input-policy
-identities so different vector spaces cannot be mixed. Fully processed unchanged
-inputs should reuse stored vectors. Start with one parent, then verify the frozen
-corpus and a repeated import. This step creates no method-extraction, citation or
-timeline claims and requires no cloud resources.
+With [text-vector storage/reuse](EMBEDDING_STORAGE.md) implemented locally, the
+next step is a small pgvector question-search path using one explicit model
+configuration. Encode a development question with that configuration, retrieve
+distinct source pages and inspect their exact passages. Check model-space and
+page assignments before evaluating relevance with reviewed labels. Retrieval
+must expose limited evidence; no generative answer, method-extraction, citation
+graph or dashboard is implied by this step. It requires no cloud resources.

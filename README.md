@@ -22,8 +22,9 @@ remain local files. The notebook displays SQL results as
 a pandas DataFrame, a table in Python memory.
 
 An optional local comparison computes text embeddings and ranks source pages
-in memory. OCR, persistent vector storage, pgvector-backed search, answer
-generation, and AWS integration are not implemented yet.
+in memory. A separate importer stores and reuses source-linked text vectors in
+PostgreSQL. OCR, pgvector-backed question search, answer generation, and AWS
+integration are not implemented yet.
 
 ## Contents
 
@@ -44,6 +45,7 @@ generation, and AWS integration are not implemented yet.
 - [Database schema](#database-schema)
 - [Embedding model review](#embedding-model-review)
 - [Local text-model comparison](#local-text-model-comparison)
+- [Store and reuse text embeddings](#store-and-reuse-text-embeddings)
 - [Test](#test)
 - [Development steps](#development-steps)
 
@@ -79,17 +81,21 @@ flowchart TD
         E --> G
         D --> G
         D --> M["Optional CPU text-model comparison: local vectors + page rankings"]
+        D --> H["Model-sized inputs + pinned CPU encoder with cache checks"]
+        G --> H
+        H --> V[("pgvector: configurations + text embeddings")]
     end
 
     subgraph planned["Planned — not implemented"]
-        H["Persistent text / image vector import"] --> I["Relevant-page retrieval with pgvector"]
+        Z["Image vector import"] --> I["Relevant-page retrieval with pgvector"]
         Q["Question"] --> I
         I --> J["Load selected PNG bytes + associated page text"]
         J --> K["Vision-capable LLM model"]
         K --> L["Answer with document version + page citations"]
     end
 
-    G -.-> H
+    V -.-> I
+    G -.-> Z
     G -.->|"Page text and image references"| J
 ```
 
@@ -159,7 +165,7 @@ the PostgreSQL container. If `POSTGRES_PORT` is overridden, use the published
 host port instead of `55432`.
 
 After connecting, refresh the database tree and inspect **Schemas → public →
-Tables**. The four application tables are created by `database init-schema`.
+Tables**. The six application tables are created by `database init-schema`.
 
 ## Notebook
 
@@ -169,6 +175,8 @@ page-level extraction, text chunks, a page preview, PostgreSQL setup and
 connection checks, document metadata import, pandas tables, image extraction
 with a reduced preview, complete-page rendering with associated text,
 page-context and text-chunk SQL import/repeat checks, and the tests.
+Section 17 adds text-vector storage, SQL readback and repeat-import checks;
+it can also run independently with existing source manifests and SQL parents.
 Docker must be running for the database cells.
 
 You can also open it in JupyterLab:
@@ -394,6 +402,9 @@ flowchart LR
     G --> H[("text_chunks + page_context_chunks")]
     C -->|"Matching page text and configuration"| H
     H --> E
+    H --> I["Source-span preparation + encoding of missing inputs"]
+    I --> J[("embedding_configurations + text_embeddings")]
+    J --> E
 ```
 
 PNG bytes remain on disk; an SQL path is a reference, not an image input to a
@@ -408,6 +419,8 @@ walkthrough, SQL excerpts and error-handling details.
 | `render_id` | That page together with its rendering configuration |
 | `context_id` | The page-context result: content, configuration, chunk associations, processing statuses and errors |
 | `chunk_id` | One exact page-text window: document version, PDF hash, parser/chunking configuration, physical page, offsets and text |
+| `input_id` | One model-sized source span linked to its parent chunk, tokenizer, model revision and splitting policy |
+| `configuration_id` | The complete vector-space/runtime/input configuration; required for cache lookup and vector reads |
 
 The following labels are illustrative; actual identifiers are SHA-256 hashes.
 
@@ -441,6 +454,7 @@ by a role with the relevant permissions.
 | `render_pages()` overall status | `rendered`, `partial`, `failed` | Combined page-rendering, record-storage and text-processing outcome |
 | `store_pages()` import status | `stored`, `partial`, `failed` | Database import outcome, independent of the stored processing states |
 | `store_chunks()` import status | `stored`, `partial`, `failed` | Chunk/link import outcome; `linked_count` counts newly inserted links |
+| `store_embeddings()` import status | `stored`, `partial`, `failed` | All selected parents succeeded, some failed, or none succeeded/setup failed; cached vectors count as successful |
 
 **`stored` means the database import succeeded.** The stored record may still
 describe a text or image processing failure. `partial` means that some page
@@ -458,9 +472,10 @@ an invalid page does not discard successfully imported pages.
 | [002_document_versions.sql](sql/002_document_versions.sql) | Create one document row per arXiv ID and version |
 | [003_page_contexts.sql](sql/003_page_contexts.sql) | Create page-context records, constraints, indexes and the exact document/version/hash foreign key |
 | [004_text_chunks.sql](sql/004_text_chunks.sql) | Create text chunks and context links; composite foreign keys enforce the same physical page |
+| [005_text_embeddings.sql](sql/005_text_embeddings.sql) | Create separate model configurations and source-linked normalized 384-dimensional text vectors |
 | [quality.sql](sql/quality.sql) | Read-only checks for duplicates, missing source times, processing failures, context variants and orphaned references |
 
-`database init-schema` applies files 002, 003 and 004. File 001 runs on initial Docker
+`database init-schema` applies files 002 through 005. File 001 runs on initial Docker
 volume initialization; `quality.sql` is run explicitly. Table creation preserves
 existing rows but is not a general schema-migration mechanism.
 
@@ -503,8 +518,8 @@ download to be complete. The saved comparison has its own execution history.
 Over-limit inputs are recorded and rejected before encoding. A `partial` result
 exits with code 1 even if both models loaded successfully; inspect its rejections
 and errors. Results, vectors and runtime configuration are saved as new JSON files
-in `data/embedding_comparison/runs`. There are no SQL vector writes or embedding
-reuse. Development questions are provisional; held-out questions are excluded by
+in `data/embedding_comparison/runs`. The comparison command performs no SQL writes
+or vector reuse; use the separate storage command below. Development questions are provisional; held-out questions are excluded by
 default. Similarity is not accuracy or evidence that a source supports an answer.
 See the [comparison guide](docs/EMBEDDING_COMPARISON.md).
 
@@ -519,6 +534,39 @@ Notebook section 16 compares rejection and splitting on the same corpus. Derived
 embedding inputs have separate IDs linked to the original chunk; the SQL source
 records remain the reference. Questions still undergo the original length check.
 The default comparison policy remains `reject` for reproducible baseline runs.
+
+## Store and reuse text embeddings
+
+Install `requirements-embeddings.txt`, cache the pinned MiniLM weights using the
+comparison command above, and complete the [source-chunk import](#store-text-chunks).
+Then run:
+
+```bash
+.venv/bin/python -m database init-schema
+.venv/bin/python -u -m store_embeddings --chunks path/to/chunk-record.json
+```
+
+Repeat `--chunks` for another document. The default model is `minilm`, loaded
+from the local cache; `--allow-model-download` explicitly permits downloading
+public pinned weights. `--chunk-id ID` limits a trial to one validated parent.
+Notebook section 17 demonstrates one parent, its repeat, the selected corpus
+and a corpus repeat, with SQL results displayed as DataFrames.
+
+The importer revalidates the PDF/extraction/chunks and their SQL parent records.
+It splits oversized parents into exact source spans, checks existing vectors,
+and encodes only missing inputs. Complete repeats create no new vectors or rows.
+Each parent's writes are transactional; failed parents can be retried while
+successful parents are retained. Local attempt reports, including failures and
+encode-call counts, are saved in `data/embedding_storage/runs`.
+
+The current table supports normalized 384-dimensional text vectors. Model
+revision, tokenizer, runtime or configuration changes create separate cache
+spaces. Equal dimensions do not make different models interchangeable.
+`read_embeddings(configuration_id)` requires one explicit configuration and
+returns vectors with their document-version/page references. This is storage
+and readback; question search and relevance evaluation are later steps.
+See the [storage guide](docs/EMBEDDING_STORAGE.md) and
+[recorded validation](docs/VALIDATION.md#persistent-text-embeddings-and-repeat-imports).
 
 ## Test
 
