@@ -1222,3 +1222,55 @@ process interruption, backup/restore and AWS operation were not tested. Attempt
 reports are local JSON rather than a durable SQL run-audit table. Question search,
 reviewed relevance labels, claim support, image embeddings and clinical usefulness
 remain unverified or unimplemented; no retrieval-quality metric was calculated.
+
+## Semantic retrieval and local benchmark
+
+On December 12, 2026, the retrieval stage was checked against the local Docker
+PostgreSQL database. The corpus inspection found two document versions, 24 page
+contexts, 190 text chunks, 190 page-context/chunk links, one embedding
+configuration and 200 stored vectors representing 190 parent chunks. It found
+zero entries for missing document title/source URL, duplicate document versions,
+duplicate chunk IDs, duplicate embedding inputs, orphaned chunks/embeddings,
+missing context links and vector-dimension mismatches.
+
+The stored configuration was MiniLM
+(`sentence-transformers/all-MiniLM-L6-v2`), revision
+`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, with 384-dimensional normalized
+vectors. The inspection reported only B-tree indexes. It found no HNSW or
+IVFFlat pgvector index, so the retrieval command uses exact cosine search for
+the selected configuration.
+
+Two focused PostgreSQL integration tests passed in 0.621 seconds. They create a
+temporary schema in a rolled-back transaction and verify that the search returns
+distinct parent chunks with title, arXiv ID/version, PDF hash, physical page,
+source URL and similarity score, and that invalid configuration/top-k inputs are
+rejected. Three focused benchmark unit tests passed after a regression fix for
+timestamp serialization in a saved report.
+
+A real retrieval command ran the four development questions at top-k 5 and
+saved local source-linked results. The deliberately out-of-evidence question
+still returned nearest chunks. This is not answer support or a failure of a
+quality metric: evidence sufficiency/abstention has not been implemented yet.
+The manual annotation template had no completed relevance judgments, so the
+evaluation command correctly reported that Precision@5, Recall@5, MRR, nDCG@5
+and Hit Rate@5 were unavailable. No relevance or answer-quality score was
+claimed.
+
+The local benchmark used the same four development questions, two warm-up runs
+per question and ten measured repetitions per question (40 measured searches).
+It ran on macOS arm64 with Python 3.13.12, ten logical CPUs and 16 GiB reported
+memory. Cached model loading took 5.605188 seconds. Measured timings were:
+
+| Timing | Mean (s) | Median (s) | p95 (s, nearest rank) |
+|---|---:|---:|---:|
+| Query embedding | 0.006313 | 0.006193 | 0.007069 |
+| Database retrieval | 0.004575 | 0.004332 | 0.006461 |
+| End to end | 0.017711 | 0.017446 | 0.020182 |
+
+The saved benchmark report is
+`data/retrieval/benchmarks/14197c6d87c542139873935be9277bb7.json` and is
+excluded from Git. These are observations for the local two-document,
+190-chunk corpus with exact search. They are not a production load test,
+hardware comparison, index comparison, scale forecast or retrieval-quality
+result. Metadata filtering, historical filtering, approximate indexing, answer
+generation, citation support validation and cloud operation were not tested.

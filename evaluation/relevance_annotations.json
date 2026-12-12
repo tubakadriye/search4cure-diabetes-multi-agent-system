@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "purpose": "Manual relevance judgments for retrieval evaluation. Empty judgments are intentional and are not ground truth.",
+  "annotation_instructions": [
+    "Inspect the exact retrieved document version, page and text before adding a judgment.",
+    "Use relevance 'relevant' only when the chunk helps answer the stated question; use 'not_relevant' for reviewed non-relevant chunks.",
+    "Set review_status to complete only after you have reviewed the selected corpus sufficiently to claim all relevant chunks for that question are recorded.",
+    "Keep evidence_note short and factual. Do not turn similarity scores into relevance labels."
+  ],
+  "judgment_schema": {
+    "chunk_id": "Exact 64-character source chunk ID",
+    "relevance": "relevant or not_relevant",
+    "reviewed_by": "Manual reviewer identifier or name",
+    "reviewed_at": "ISO-8601 timestamp or date",
+    "evidence_note": "Why the exact source chunk is relevant or not relevant"
+  },
+  "questions": [
+    {"question_id": "dev-grading", "review_status": "unreviewed", "judgments": []},
+    {"question_id": "dev-imbalance", "review_status": "unreviewed", "judgments": []},
+    {"question_id": "dev-explainability", "review_status": "unreviewed", "judgments": []},
+    {"question_id": "dev-outside-evidence", "review_status": "unreviewed", "judgments": []},
+    {"question_id": "heldout-validation", "review_status": "unreviewed", "judgments": []},
+    {"question_id": "heldout-boundaries", "review_status": "unreviewed", "judgments": []}
+  ]
+}

@@ -455,7 +455,9 @@ import and in the notebook example, not continuously monitored. Repeat imports
 also still validate/parse source artifacts. There is no cross-run rendering
 cache. The separate text-vector importer now reuses complete stored inputs.
 
-The implementation does not yet provide OCR,
-pgvector-backed question ranking, a historical-availability filter, or image-plus-text model
-requests. A future vision request must load selected pages' actual PNG bytes
-and associated text. Backup/restore and AWS deployment remain untested.
+The implementation does not yet provide OCR, a historical-availability filter,
+an approximate pgvector index, metadata-filtered search, or image-plus-text
+model requests. Exact source-linked question ranking is described in
+[RETRIEVAL.md](RETRIEVAL.md). A future vision request must load selected pages'
+actual PNG bytes and associated text. Backup/restore and AWS deployment remain
+untested.

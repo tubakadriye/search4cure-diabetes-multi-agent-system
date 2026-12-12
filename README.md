@@ -23,8 +23,10 @@ a pandas DataFrame, a table in Python memory.
 
 An optional local comparison computes text embeddings and ranks source pages
 in memory. A separate importer stores and reuses source-linked text vectors in
-PostgreSQL. OCR, pgvector-backed question search, answer generation, and AWS
-integration are not implemented yet.
+PostgreSQL. Exact pgvector-backed semantic retrieval returns source-linked text
+chunks for an explicit embedding configuration. Metadata filtering, an
+approximate vector index, answer generation, and AWS integration are not
+implemented yet.
 
 ## Contents
 
@@ -46,6 +48,7 @@ integration are not implemented yet.
 - [Embedding model review](#embedding-model-review)
 - [Local text-model comparison](#local-text-model-comparison)
 - [Store and reuse text embeddings](#store-and-reuse-text-embeddings)
+- [Inspect and retrieve source-linked text](#inspect-and-retrieve-source-linked-text)
 - [Test](#test)
 - [Development steps](#development-steps)
 
@@ -84,17 +87,18 @@ flowchart TD
         D --> H["Model-sized inputs + pinned CPU encoder with cache checks"]
         G --> H
         H --> V[("pgvector: configurations + text embeddings")]
+        Q["Question"] --> I["Exact pgvector semantic retrieval"]
+        V --> I
+        I --> R["Top-k source-linked chunks + scores"]
     end
 
     subgraph planned["Planned — not implemented"]
-        Z["Image vector import"] --> I["Relevant-page retrieval with pgvector"]
-        Q["Question"] --> I
-        I --> J["Load selected PNG bytes + associated page text"]
+        Z["Image vector import"] --> J["Load selected PNG bytes + associated page text"]
+        R --> J
         J --> K["Vision-capable LLM model"]
         K --> L["Answer with document version + page citations"]
     end
 
-    V -.-> I
     G -.-> Z
     G -.->|"Page text and image references"| J
 ```
@@ -563,10 +567,63 @@ The current table supports normalized 384-dimensional text vectors. Model
 revision, tokenizer, runtime or configuration changes create separate cache
 spaces. Equal dimensions do not make different models interchangeable.
 `read_embeddings(configuration_id)` requires one explicit configuration and
-returns vectors with their document-version/page references. This is storage
-and readback; question search and relevance evaluation are later steps.
+returns vectors with their document-version/page references. The separate
+retrieval command uses that same stored configuration; it does not introduce a
+second embedding implementation.
 See the [storage guide](docs/EMBEDDING_STORAGE.md) and
 [recorded validation](docs/VALIDATION.md#persistent-text-embeddings-and-repeat-imports).
+
+## Inspect and retrieve source-linked text
+
+With PostgreSQL running and cached MiniLM weights available, inspect the
+current local corpus without changing database records:
+
+```bash
+.venv/bin/python -u -m data_inspection --output data/retrieval/inspection.json
+```
+
+The report lists document, chunk and embedding counts; missing metadata,
+duplicates and orphaned source references; configuration/dimension details; and
+the actual index definitions and sizes. It does not claim PII detection,
+compliance monitoring or a production-scale capacity result.
+
+Use an explicit stored configuration ID for semantic retrieval:
+
+```bash
+HF_HUB_OFFLINE=1 .venv/bin/python -u -m semantic_retrieval \
+  --configuration-id <configuration-id> \
+  --questions evaluation/questions.json --split development --top-k 5
+```
+
+Results retain the parent chunk ID, document title, arXiv ID/version, PDF hash,
+physical page, source URL and similarity score. The current search uses exact
+cosine distance over the selected configuration. It has no HNSW or IVFFlat
+index and no metadata/date filter, so its local timing is not a scalability
+claim. Similarity is not relevance, factual support or answer quality.
+
+`evaluation/relevance_annotations.json` is a manual review template. Leave its
+questions unreviewed until a reviewer has explicitly marked source chunks as
+`relevant` or `not_relevant`. Only then can the evaluation command calculate
+Precision@5, Recall@5, MRR, nDCG@5 and Hit Rate@5:
+
+```bash
+.venv/bin/python -u -m retrieval_evaluation \
+  --annotations evaluation/relevance_annotations.json \
+  --results data/retrieval/runs/<report>.json
+```
+
+The benchmark has two warm-up runs per question followed by ten measurements by
+default. It reports query-embedding, database-retrieval and end-to-end timing
+separately, along with mean, median and nearest-rank p95:
+
+```bash
+HF_HUB_OFFLINE=1 .venv/bin/python -u -m benchmark_retrieval \
+  --configuration-id <configuration-id> \
+  --questions evaluation/questions.json --split development --top-k 5
+```
+
+See the [retrieval guide](docs/RETRIEVAL.md) and
+[recorded retrieval validation](docs/VALIDATION.md#semantic-retrieval-and-local-benchmark).
 
 ## Test
 
