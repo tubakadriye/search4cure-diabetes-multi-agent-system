@@ -1,3 +1,20 @@
 .env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+storage/**
+!storage/.gitkeep
+*.log
 .DS_Store
-backend/.DS_Storenotebooks/multimodal_rag_mongodb_voyage_ai.ipynb
+
+# Encrypted backup artifacts are managed outside Git
+backups/
+
+# Local backup artifacts and decrypted restore material
+backups/
+*.dump
+*.tar.gz

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search4Cure.AI</title><link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">S4</div><div><strong>Search4Cure.AI</strong><span>Multimodal research assistant</span></div></div>
+      <div class="side-section"><h3>KNOWLEDGE BASE</h3>
+        <label class="upload-box" for="files"><span class="upload-icon">＋</span><strong>Upload research files</strong><small>PDF · PNG/JPG · CSV · Excel · JSON</small><small>Do not upload directly identifiable patient data.</small></label>
+        <input id="files" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.xlsx,.xls,.json" hidden>
+        <label class="privacy-attestation"><input id="privacy-confirm" type="checkbox"> I confirm that uploaded tabular data is de-identified and that I am authorized to process it.</label>
+        <div id="upload-status" class="status muted">No upload running</div>
+      </div>
+      <div class="side-section"><h3>OPEN ACCESS IMPORT</h3>
+        <input id="import-query" class="field" placeholder="e.g. diabetes insulin resistance">
+        <div class="inline-buttons"><button class="secondary" data-source="arxiv">Import arXiv</button><button class="secondary" data-source="pmc">Import PMC</button></div>
+        <small class="helper">Imports up to 5 open research PDFs per run.</small>
+      </div>
+      <div class="side-section datasets"><h3>INDEXED DATASETS</h3><div id="dataset-list" class="muted">Loading…</div></div>
+      <div class="sidebar-footer"><span class="dot"></span>Private workspace · Access controlled</div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar"><div><span class="eyebrow">RESEARCH WORKSPACE</span><h1>Explore scientific evidence</h1><p>Search across article text, visual figures and structured datasets.</p></div><div class="topbar-actions"><span class="signed-in">{{ email }}</span><div class="model-chip"><span class="pulse"></span> Qwen3 · local</div><button id="logout" class="secondary" type="button">Sign out</button></div></header>
+      <section class="welcome" id="welcome">
+        <div class="welcome-icon">✳</div><h2>What would you like to research?</h2><p>The Coordinator routes your question to Article, Image and Tabular specialists.</p>
+        <div class="suggestions"><button class="suggestion">Find research about insulin resistance in type 2 diabetes</button><button class="suggestion">Show figures related to glucose metabolism</button><button class="suggestion">Compare findings with my uploaded dataset</button></div>
+      </section>
+      <section class="research-panel" aria-labelledby="research-title">
+        <div class="research-panel-heading"><div><span class="eyebrow">BEYOND CHAT</span><h2 id="research-title">Literature synthesis</h2><p>Extract a structured evidence row from every indexed PDF and save the review in this database.</p></div></div>
+        <label class="research-label" for="research-question">Research question</label>
+        <textarea id="research-question" rows="2" maxlength="2000" placeholder="e.g. What mechanisms link insulin resistance with type 2 diabetes progression?"></textarea>
+        <div class="research-controls"><button id="run-synthesis" class="send-button" type="button">Analyze indexed articles <span>↗</span></button><span class="helper">Runs locally, one paper at a time. A large library may take hours.</span></div>
+        <div id="research-status" class="status muted" role="status">No synthesis running.</div>
+        <div class="research-saved-controls"><label class="research-label" for="saved-research">Saved literature reviews</label><select id="saved-research" class="field"><option value="">Loading saved reviews…</option></select><button id="open-saved-research" class="secondary" type="button">Open</button></div>
+        <div id="research-result" class="research-result hidden"></div>
+      </section>
+      <section id="conversation" class="conversation"></section>
+      <section class="composer-wrap">
+        <div id="image-chip" class="image-chip hidden"></div>
+        <div class="composer">
+          <textarea id="query" rows="1" placeholder="Ask a research question…"></textarea>
+          <div class="composer-actions"><div class="left-actions"><label class="attach" for="query-image" title="Search by an image">▧</label><input id="query-image" type="file" accept="image/png,image/jpeg,image/webp" hidden><span class="helper">Enter to send · Shift+Enter for new line</span></div><button id="send" class="send-button">Search <span>↗</span></button></div>
+        </div>
+        <div class="disclaimer">Do not enter patient names, contact details, dates of birth, patient IDs or other direct identifiers. Research queries and answers may be stored for review under the configured retention policy. Search4Cure is not a clinical decision-support system.</div>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body></html>
